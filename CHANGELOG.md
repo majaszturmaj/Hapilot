@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.4.9 — in progress (pilot feedback)
+
+- Accounts in the agent panel (a tester's report: an administrator could not add users). New tab **👥 Użytkownicy**
+  for administrators: add an account (generated password shown once, or a typed one of at least 10 characters), set a
+  new password, grant or take away admin rights, delete; **🔑 Moje hasło** in the top bar lets every user change their
+  own password (`src/ui_users.py`, `src/admin_ui/users.js`, routes `/api/users…`, `/api/me/password`).
+- A deleted account or a new password ends that account's earlier logins: Chainlit's token check (2.9.x) also
+  checks that the account exists and that its password did not change after the token was issued, and the account's
+  open chat tabs are closed. Before, a Chainlit login stayed valid for 15 days whatever happened to the account.
+- Administrators fixed in `HAPILOT_UI_ADMINS` cannot be deleted, demoted or given a new password in the panel; nobody
+  deletes or demotes themselves; the last administrator stays. Admin rights granted in the panel and account dates
+  are kept in `ui_users.meta.json` next to the users file; every change goes to the audit log, never a password.
+- Logins are compared without case and surrounding spaces (a phone capitalised the first letter);
+  `hapilotctl add-user` uses the same store (file lock, atomic write, 0600) and also ends older logins.
+
 ## v0.4.8 — 2026-12-03 (engine v3: long chats stay within the model's window)
 
 - Found on the pilot: a chat with three jobs (a LaTeX document, a Word document, a read of two spreadsheet texts)

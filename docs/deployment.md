@@ -67,6 +67,15 @@ binds the UI to that interface only.
 `make-cert` names every address and host name people will type (`--ip`, `--dns`, repeatable); `localhost` and
 127.0.0.1 are always included, for an SSH tunnel.
 
+Accounts after the first one: the agent panel (`/hapilot/admin`, tab **👥 Użytkownicy**, administrators) adds an
+account (with a generated password shown once, or a typed one of at least 10 characters), sets a new password,
+grants or takes away admin rights and deletes accounts; every user changes their own password with **🔑 Moje hasło**.
+Logins are lowercase. A new password or a deleted account ends that account's earlier logins at once (open chat tabs
+are closed). The administrators named in `HAPILOT_UI_ADMINS` (default `admin`) are fixed: the panel shows them with a
+lock and cannot delete them, demote them or set their password (they change it themselves, or `add-user` does).
+Admin rights granted in the panel and the account dates are kept next to the users file (`ui_users.meta.json`);
+changes go to the audit log (📜 Dziennik zmian), never a password.
+
 ## Company documents
 
 Once the UI runs, the knowledge base follows the documents folder without `ingest`:

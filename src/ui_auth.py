@@ -2,8 +2,8 @@
 
 Login is enabled when ``HAPILOT_UI_USERS_FILE`` points to an existing file with lines
 ``username:scrypt$<n>$<r>$<p>$<salt-hex>$<hash-hex>`` (create entries with
-``scripts/hapilotctl.py add-user NAME``). Chainlit also needs ``CHAINLIT_AUTH_SECRET``; the launcher
-generates one under the data directory.
+``scripts/hapilotctl.py add-user NAME`` or in the agent panel's "👥 Użytkownicy" tab, src/ui_users.py). Chainlit
+also needs ``CHAINLIT_AUTH_SECRET``; the launcher generates one under the data directory.
 """
 
 from __future__ import annotations
@@ -45,9 +45,11 @@ def verify_password(password: str, encoded: str) -> bool:
 
 
 def check_password(username: str, password: str, path: Optional[Path] = None) -> bool:
+    """The login is compared without surrounding spaces and case (logins are stored lowercase, src/ui_users.py)."""
     path = path or users_file()
     if path is None:
         return False
+    username = (username or "").strip().lower()
     for line in path.read_text(encoding="utf-8").splitlines():
         name, _, encoded = line.strip().partition(":")
         if name and name == username:

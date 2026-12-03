@@ -5,7 +5,8 @@ No Chainlit here. Who may do what:
 - every logged-in user sees the agent graph: the built-in nodes, all **global** custom nodes and their own
   **private** ones (never other users' private nodes), and can add, edit and delete their own custom nodes.
   A user's nodes are private: they take part only in that user's chats;
-- administrators (``HAPILOT_UI_ADMINS``, default ``admin``) can also switch their nodes to global (on/off):
+- administrators (``HAPILOT_UI_ADMINS``, default ``admin``, plus those granted in the "👥 Użytkownicy" tab,
+  src/ui_users.py) can also switch their nodes to global (on/off):
   a global node takes part in every user's chats, and only an administrator can edit or delete it.
   Administrators also edit the prompts of the built-in nodes (with version history and restore);
   everyone else can read them.
@@ -95,10 +96,11 @@ def audit_path() -> Path:
 
 
 def admins() -> set[str]:
-    """Logins with admin rights: ``HAPILOT_UI_ADMINS`` (comma-separated), default ``admin``."""
-    value = os.environ.get("HAPILOT_UI_ADMINS")
-    names = value if value is not None else "admin"
-    return {n.strip() for n in names.split(",") if n.strip()}
+    """Logins with admin rights: ``HAPILOT_UI_ADMINS`` (comma-separated, default ``admin``) and the accounts an
+    administrator granted them to in the panel's "👥 Użytkownicy" tab (src/ui_users.py)."""
+    from src import ui_users
+
+    return ui_users.fixed_admins() | ui_users.granted_admins()
 
 
 def v3_engine() -> bool:

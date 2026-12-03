@@ -80,7 +80,7 @@ h3 { margin: 0; font-size: 1rem; }
   .tab { white-space: nowrap; flex: none; }
   .topbar-right { gap: 6px; }
 }
-@media (max-width: 560px) { .brand-text span, #top-signature, .user-chip span:not(.avatar), .role-badge { display: none; } }
+@media (max-width: 560px) { .brand-text span, #top-signature, #top-password, .user-chip span:not(.avatar), .role-badge { display: none; } }
 .user-chip { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
 .user-chip .avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--brand); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 12px; }
 
@@ -618,3 +618,24 @@ table.kb-table { width: 100%; border-collapse: separate; border-spacing: 0; }
   .v3-flow { flex-direction: column; }
   .v3-box { min-width: 0; }
 }
+
+/* ------------------------------------------------------------------ accounts (users.js) */
+.users-table { margin-top: 18px; }
+.users-table .role-badge { display: inline-block; white-space: nowrap; }
+.users-table td { white-space: nowrap; }
+.users-you { margin-left: 8px; }
+.users-when { font-size: 12.5px; }
+.users-table td.users-actions { text-align: right; white-space: normal; }
+.users-actions .btn { margin: 3px 0 3px 6px; }
+.users-note { margin-top: 10px; }
+.users-form { display: flex; flex-direction: column; gap: 14px; }
+.users-check { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; cursor: pointer; }
+.users-check input { margin-top: 3px; width: 16px; height: 16px; accent-color: var(--brand); }
+.users-choice { display: flex; flex-direction: column; gap: 8px; }
+.users-radio { display: flex; gap: 8px; align-items: center; font-size: 13px; cursor: pointer; }
+.users-radio input { accent-color: var(--brand); }
+.users-pw { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
+.users-form input[type=password], .users-form input[type=text] { width: 100%; min-width: 0; box-sizing: border-box; }
+.users-pw[hidden] { display: none; }
+.users-secret-row { display: flex; gap: 10px; align-items: center; }
+.users-secret { flex: 1; min-width: 0; padding: 10px 12px; font: 600 17px var(--mono); letter-spacing: .04em; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface-2); color: var(--text); }

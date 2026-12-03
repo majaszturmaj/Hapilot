@@ -120,10 +120,15 @@ if users_file():
 
     _install_branding()
 
+    # accounts (agent panel, tab "👥 Użytkownicy"): a deleted account or a changed password ends older logins
+    from src import ui_users as _ui_users
+
+    _ui_users.install_session_check()
+
     @cl.password_auth_callback
     def _auth(username: str, password: str):
         if check_password(username, password):
-            return cl.User(identifier=username, metadata={"provider": "credentials"})
+            return cl.User(identifier=_ui_users.normalize(username), metadata={"provider": "credentials"})
         return None
 
     @cl.data_layer

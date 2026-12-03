@@ -152,7 +152,10 @@ ssh -N -L 8601:127.0.0.1:8601 <user>@<gpu-host>
 then open http://localhost:8601. To let colleagues open the UI in their browser on the local network — with
 HTTPS, and updates that follow a git branch (tested, switched, rolled back on failure) — see
 [docs/deployment.md](docs/deployment.md). For shared use, enable the login: `hapilotctl.py add-user NAME` and
-set `HAPILOT_UI_USERS_FILE` in `.env`. With login on, chats are kept per user in
+set `HAPILOT_UI_USERS_FILE` in `.env`; further accounts are added, given new passwords, made administrators or deleted
+in the agent panel (tab **👥 Użytkownicy**, administrators), and every user changes their own password there
+(**🔑 Moje hasło**). A deleted account or a new password ends that account's older logins
+([src/ui_users.py](src/ui_users.py)). With login on, chats are kept per user in
 `var/chat_history.sqlite` (`HAPILOT_CHAT_DB`): past chats are listed in the left sidebar, each user sees
 only their own, and a reopened chat continues with its earlier messages, workspace files and side panel
 ([src/chat_store.py](src/chat_store.py), [src/ui_history.py](src/ui_history.py)). Deleting a chat removes
@@ -162,7 +165,7 @@ With login on, every user also gets the **agent panel** (`/hapilot/admin`, link 
 graph drawn from the loaded extensions, and **custom nodes** — prompt-only nodes (one model call with their own
 system prompt, model role and temperature; no code, no tools) that the planner can choose like any tool. A user's
 custom nodes are private: they take part only in that user's chats. Administrators (`HAPILOT_UI_ADMINS`, default
-`admin`) can switch their nodes to global (used in everyone's chats; only administrators edit or delete them) and
+`admin`, plus those granted in the 👥 Użytkownicy tab) can switch their nodes to global (used in everyone's chats; only administrators edit or delete them) and
 edit the prompts of the built-in nodes, with version history and restore; other users can read those prompts.
 Changes are recorded in `var/admin_audit.jsonl` and apply to the UI only — evaluation runs use the repository's
 extensions and prompts ([src/admin.py](src/admin.py), [src/ui_admin.py](src/ui_admin.py)).

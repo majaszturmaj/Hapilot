@@ -23,10 +23,12 @@
       <button role="tab" data-tab="templates" class="tab">📄 Szablony</button>
       <button role="tab" data-tab="knowledge" class="tab" id="knowledge-tab" hidden>📚 Baza wiedzy</button>
       <button role="tab" data-tab="branding" class="tab" id="branding-tab" hidden>🎨 Wygląd</button>
+      <button role="tab" data-tab="users" class="tab" id="users-tab" hidden>👥 Użytkownicy</button>
       <button role="tab" data-tab="audit" class="tab">📜 Dziennik zmian</button>
     </nav>
     <div class="topbar-right">
       <button class="btn" id="top-signature" title="Skan Twojego podpisu do dokumentów">✍️ Mój podpis</button>
+      <button class="btn" id="top-password" title="Zmień swoje hasło do Hapilota">🔑 Moje hasło</button>
       <span class="user-chip" id="user-chip"></span>
       <button class="icon-btn" id="theme-btn" title="Jasny / ciemny motyw">◐</button>
       <a class="btn ghost" href="/">← Czat</a>
@@ -133,6 +135,11 @@
       <div class="brand-layout" id="brand-root"><p class="muted">Wczytuję…</p></div>
     </section>
 
+    <!-- ======================= accounts (administrators) ======================= -->
+    <section class="view" data-view="users">
+      <div class="kb-wrap" id="users-root"><p class="muted">Wczytuję…</p></div>
+    </section>
+
     <!-- ======================= audit ======================= -->
     <section class="view" data-view="audit">
       <div class="audit-wrap">
@@ -153,5 +160,6 @@
   <script src="/hapilot/admin/assets/templates.js"></script>
   <script src="/hapilot/admin/assets/branding.js"></script>
   <script src="/hapilot/admin/assets/knowledge.js"></script>
+  <script src="/hapilot/admin/assets/users.js"></script>
 </body>
 </html>

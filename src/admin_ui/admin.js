@@ -22,6 +22,9 @@
     kb_deleted: ["🗑️", "Usunięto dokument (do kosza)"], kb_restored: ["↩️", "Przywrócono dokument z kosza"],
     kb_added_chat: ["💬", "Dodano dokument z czatu"], kb_folder_added: ["📁", "Nowy plik w folderze dokumentów"],
     kb_folder_changed: ["📁", "Zmieniony plik w folderze dokumentów"], kb_folder_removed: ["📁", "Plik usunięty z folderu dokumentów"],
+    user_added: ["👤", "Dodano użytkownika"], user_deleted: ["🗑️", "Usunięto użytkownika"],
+    user_password_reset: ["🔑", "Nadano nowe hasło"], user_password_changed: ["🔑", "Zmieniono własne hasło"],
+    user_admin_granted: ["🛡️", "Nadano uprawnienia administratora"], user_admin_revoked: ["🛡️", "Odebrano uprawnienia administratora"],
   };
   const isAdmin = () => Boolean(state.graph && state.graph.admin);
   const customClass = (n) => (n.kind === "custom" ? (n.global ? " global" : " private") : "");
@@ -831,6 +834,7 @@
     if (tab === "templates" && window.HapilotTemplates) window.HapilotTemplates.open();
     if (tab === "branding" && window.HapilotBranding) window.HapilotBranding.open();
     if (tab === "knowledge" && window.HapilotKnowledge) window.HapilotKnowledge.open();
+    if (tab === "users" && window.HapilotUsers) window.HapilotUsers.open();
     if (tab === "graph" && !isV3()) setTimeout(() => fit(), 0);
   }
 
@@ -890,7 +894,7 @@
     if (tab === "signature") {  // link from the chat header and the document form
       switchTab("templates");
       window.HapilotTemplates.signature();
-    } else if (["graph", "prompts", "templates", "knowledge", "branding", "audit"].includes(tab)) switchTab(tab);
+    } else if (["graph", "prompts", "templates", "knowledge", "branding", "users", "audit"].includes(tab)) switchTab(tab);
   }
 
   // helpers for the template editor (templates.js)

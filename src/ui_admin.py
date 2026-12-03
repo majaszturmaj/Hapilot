@@ -6,7 +6,8 @@ nodes and built-in prompts for administrators). Requests that change something m
 panel's own origin (the ``Origin`` header, when sent, must match the host) and carry the ``X-Hapilot-Admin``
 header, which a cross-site form cannot set. The knowledge base (``/api/kb…``, src/knowledge_admin.py) is for
 administrators only; documents are uploaded as the request body (no form encoding), up to
-``HAPILOT_KB_MAX_UPLOAD_MB``.
+``HAPILOT_KB_MAX_UPLOAD_MB``. Accounts (``/api/users…``, src/ui_users.py) are for administrators; every user
+can change their own password (``/api/me/password``).
 """
 
 from __future__ import annotations
@@ -17,14 +18,14 @@ from pathlib import Path
 from typing import Optional
 from urllib.parse import urlparse
 
-from src import admin, branding, doc_templates, knowledge_admin, signatures
+from src import admin, branding, doc_templates, knowledge_admin, signatures, ui_users
 from src.config import get_settings
 
 PREFIX = "/hapilot/admin"
 ASSETS = Path(__file__).resolve().parent / "admin_ui"
 ASSET_TYPES = {"admin.css": "text/css; charset=utf-8", "admin.js": "text/javascript; charset=utf-8",
                "templates.js": "text/javascript; charset=utf-8", "branding.js": "text/javascript; charset=utf-8",
-               "knowledge.js": "text/javascript; charset=utf-8"}
+               "knowledge.js": "text/javascript; charset=utf-8", "users.js": "text/javascript; charset=utf-8"}
 NO_STORE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
             "Referrer-Policy": "same-origin"}
 
@@ -74,7 +75,7 @@ async def _call(fn, *args):
     try:
         return _json(await asyncio.to_thread(fn, *args))
     except (admin.AdminError, doc_templates.TemplateError, signatures.SignatureError, branding.BrandingError,
-            knowledge_admin.KnowledgeError) as exc:
+            knowledge_admin.KnowledgeError, ui_users.UserError) as exc:
         return _json({"error": str(exc)}, getattr(exc, "status", 400))
 
 
@@ -356,10 +357,62 @@ async def kb_restore(request):
     return error or await _call(knowledge_admin.restore, request.query_params.get("id", ""), user)
 
 
+# --------------------------------------------------------------------------- accounts
+
+async def _then_disconnect(response, name: str):
+    """After a deleted account or a new password: close that account's open chat tabs (only if it succeeded)."""
+    if response.status_code == 200:
+        await ui_users.disconnect(name)
+    return response
+
+
+async def users(request):
+    if request.method == "GET":
+        user, error = await _guard(request, admin_only=True)
+        return error or await _call(ui_users.list_users, user)
+    user, error = await _guard(request, write=True, admin_only=True)
+    return error or await _call(ui_users.add_user, user, await _body(request))
+
+
+async def user_account(request):
+    user, error = await _guard(request, write=True, admin_only=True)
+    if error:
+        return error
+    name = ui_users.normalize(request.path_params["name"])
+    return await _then_disconnect(await _call(ui_users.delete_user, user, name), name)
+
+
+async def user_password(request):
+    user, error = await _guard(request, write=True, admin_only=True)
+    if error:
+        return error
+    name = ui_users.normalize(request.path_params["name"])
+    return await _then_disconnect(await _call(ui_users.reset_password, user, name, await _body(request)), name)
+
+
+async def user_admin(request):
+    user, error = await _guard(request, write=True, admin_only=True)
+    if error:
+        return error
+    return await _call(ui_users.set_admin, user, request.path_params["name"], bool((await _body(request)).get("admin")))
+
+
+async def my_password(request):
+    user, error = await _guard(request, write=True)
+    if error:
+        return error
+    return await _then_disconnect(await _call(ui_users.change_own_password, user, await _body(request)), user)
+
+
 ROUTES = [
     ("", page, ["GET"]),
     ("/assets/{name}", asset, ["GET"]),
     ("/api/me", me, ["GET"]),
+    ("/api/me/password", my_password, ["PUT"]),
+    ("/api/users", users, ["GET", "POST"]),
+    ("/api/users/{name}", user_account, ["DELETE"]),
+    ("/api/users/{name}/password", user_password, ["PUT"]),
+    ("/api/users/{name}/admin", user_admin, ["PUT"]),
     ("/api/graph", graph, ["GET"]),
     ("/api/prompts", prompts, ["GET"]),
     ("/api/prompts/{role}", prompt, ["GET", "PUT", "DELETE"]),

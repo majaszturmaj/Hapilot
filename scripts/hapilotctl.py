@@ -454,17 +454,23 @@ def cmd_tunnel(args) -> None:
 
 
 def cmd_add_user(args) -> None:
-    from src.ui_auth import hash_password
+    """Create an account or set its password (its older logins end); accounts are also managed in the agent
+    panel's "👥 Użytkownicy" tab (src/ui_users.py)."""
+    from src import ui_users
 
-    path = Path(os.environ.get("HAPILOT_UI_USERS_FILE", str(var_dir() / "ui_users.txt"))).expanduser()
+    path = Path(os.environ.get("HAPILOT_UI_USERS_FILE") or str(var_dir() / "ui_users.txt")).expanduser()
     password = getpass.getpass(f"Password for {args.name}: ")
-    if len(password) < 10 or password != getpass.getpass("Repeat: "):
-        raise SystemExit("[hapilotctl] passwords differ or shorter than 10 characters")
-    lines = [ln for ln in (path.read_text().splitlines() if path.is_file() else []) if not ln.startswith(f"{args.name}:")]
-    lines.append(f"{args.name}:{hash_password(password)}")
-    path.write_text("\n".join(lines) + "\n")
-    path.chmod(0o600)
-    say(f"user {args.name} saved in {path}; set HAPILOT_UI_USERS_FILE={path} in .env to enable login")
+    if len(password) < ui_users.MIN_PASSWORD or password != getpass.getpass("Repeat: "):
+        raise SystemExit(f"[hapilotctl] passwords differ or shorter than {ui_users.MIN_PASSWORD} characters")
+    try:
+        new = ui_users.set_password_cli(args.name, password, path)
+    except ui_users.UserError as exc:
+        raise SystemExit(f"[hapilotctl] {exc}")
+    from src import admin
+
+    admin.audit("hapilotctl", "user_added" if new else "user_password_reset", ui_users.normalize(args.name))
+    say(f"user {ui_users.normalize(args.name)} {'added to' if new else 'updated in'} {path}; "
+        f"set HAPILOT_UI_USERS_FILE={path} in .env to enable login")
 
 
 def cmd_eval(args) -> None:
