@@ -125,7 +125,8 @@ class AgentTaskRunner:
 
     def spec(self, prompt: str, answer_format: Optional[dict]) -> dict:
         spec = self.engine.spec(Turn(chat_id="eval", prompt=prompt))
-        for key in ("events", "initialMessagesPath", "messagesPath", "ask"):
+        # modelLimits (0.4.8, the chat's context limits) stays out: evaluation runs keep the measured set-up
+        for key in ("events", "initialMessagesPath", "messagesPath", "ask", "modelLimits"):
             spec.pop(key, None)
         spec["mode"] = "yolo"
         spec["approval"] = {"ask": [], "bridge": f"{BRIDGE_DIR}/{SOCKET}"}

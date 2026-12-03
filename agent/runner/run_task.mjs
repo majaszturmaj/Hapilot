@@ -25,7 +25,8 @@
  *             rules?: [{name, instructions}],
  *             mode?: "yolo" | "act", events?: "stdout", ask?: {bridge: socket path},
  *             initialMessagesPath?, messagesPath?, answer?: {bridge: socket path, file, corrections},
- *             modelImages?: true when the model takes image input (default: it does not)}
+ *             modelImages?: true when the model takes image input (default: it does not),
+ *             modelLimits?: {contextWindow, maxOutput} of the model server}
  * Without `modelImages` image parts of model requests become a short text note (no_images.mjs): the SDK's
  * read_files returns a PNG/JPG as an image, and a server without image input (llama-server without mmproj) failed
  * the turn. Each replacement is traced (`images_removed`).
@@ -40,12 +41,18 @@
  * Stage 5 (evaluation): `answer` checks the final answer at submit_and_exit (yolo mode): the answer file (else the
  * summary) goes to the bridge, an invalid one is refused `corrections` times (default 1) with the reason so the agent
  * can fix it (answer.mjs); `result.answer` records the attempts and the last verdict. Without the key: as before.
+ * Context limits (0.4.8, model_limits.mjs): `modelLimits: {contextWindow, maxOutput}` gives the session the model's
+ * window as `knownModels[modelId]`, so the SDK's compaction starts at 90% of the input budget (in SDK 0.2.0 it never
+ * ran for a model without a catalogue entry), and llama.cpp's "exceeds the available context size" answer is marked
+ * as a context overflow, so the SDK compacts once and retries instead of failing (traced as `overflow_marked`).
+ * Without the key: as before.
  * Exit code 0 when the agent completed, 1 otherwise; the result file is written in every case.
  */
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { basename } from "node:path";
 import { answerText, verdictAction } from "./answer.mjs";
+import { installOverflowMarker, knownModelsFor } from "./model_limits.mjs";
 import { installNoImages } from "./no_images.mjs";
 import {
 	buildWorkspaceMetadata,
@@ -98,6 +105,11 @@ function trace(entry) {
 }
 
 if (spec.modelImages !== true) installNoImages((count) => trace({ type: "images_removed", count }));
+const knownModels = knownModelsFor(spec.modelId, spec.modelLimits);
+if (knownModels) {
+	trace({ type: "model_limits", ...knownModels[spec.modelId] });
+	installOverflowMarker(() => trace({ type: "overflow_marked" }));
+}
 
 function cut(value, limit = STREAM_TEXT) {
 	const text = typeof value === "string" ? value : value === undefined ? "" : JSON.stringify(value);
@@ -363,6 +375,7 @@ try {
 			modelId: spec.modelId,
 			apiKey: spec.apiKey ?? "",
 			baseUrl: spec.baseUrl,
+			...(knownModels ? { knownModels } : {}),
 			systemPrompt,
 			execution: { maxConsecutiveMistakes: MAX_CONSECUTIVE_MISTAKES, loopDetection: LOOP_DETECTION },
 			checkpoint: { enabled: false },

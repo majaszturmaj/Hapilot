@@ -41,6 +41,15 @@ FAKE_RUNNER = textwrap.dedent('''
         emit(ev="result", status=status, text=text)
 
     signal.signal(signal.SIGTERM, lambda *_: (finish("aborted", "częściowo"), sys.exit(1)))
+    first_run = len(list(run.parent.iterdir())) == 1
+    if scenario == "overflow" or (scenario == "overflow_once" and first_run):
+        emit(ev="text_delta", text="Czytam arkusze")
+        error = ("request (68828 tokens) exceeds the available context size (65536 tokens), try increasing it "
+                 "(context length exceeded)")
+        (run / "messages_out.json").write_text(json.dumps(history + [{"role": "user", "content": spec["prompt"]}]))
+        (run / "result.json").write_text(json.dumps({"status": "error", "text": "", "error": error}))
+        emit(ev="result", status="error", text="", error=error)
+        sys.exit(1)
     emit(ev="text_delta", text="Sprawdzam ")
     emit(ev="text_delta", text="pliki.")
     emit(ev="tool_start", tool="read_files", id="c1", input=json.dumps({"files": [{"path": "/praca/tekst/a.txt"}]}))
@@ -228,9 +237,9 @@ def test_spec_and_container_command(tmp_path):
     joined = " ".join(cmd)
     for flag in ("--network hapilot-v3-izolowana", "--read-only", "--cap-drop ALL", "target=/hapilot,readonly",
                  "target=/run", "target=/dom", "target=/praca/dokumenty,readonly", "HAPILOT_EGRESS_ALLOW=model:8000",
-                 "HAPILOT_TOOLS=semantic_search,pdf_document,working_days,email_draft", "hapilot-agent:0.10"):
+                 "HAPILOT_TOOLS=semantic_search,pdf_document,working_days,email_draft", "hapilot-agent:0.11"):
         assert flag in joined
-    assert cmd[cmd.index("hapilot-agent:0.10") - 2:cmd.index("hapilot-agent:0.10")] == ["--workdir", "/praca"]
+    assert cmd[cmd.index("hapilot-agent:0.11") - 2:cmd.index("hapilot-agent:0.11")] == ["--workdir", "/praca"]
 
 
 def test_chat_prompt_has_today_and_uploads():
@@ -256,3 +265,86 @@ def test_engine_settings():
     with pytest.raises(NotLocalEndpoint):
         load_settings({"HAPILOT_AGENT_MODEL_URL": "https://api.example.com/v1"})
     assert load_settings({"HAPILOT_AGENT_MODEL_URL": "http://127.0.0.1:8000/v1"}).agent_model_url.startswith("http://127")
+
+
+def test_context_settings_and_the_spec_limits(tmp_path):
+    s = load_settings({})
+    assert (s.agent_context, s.agent_max_output) == (65536, 16000)
+    assert load_settings({"HAPILOT_AGENT_CONTEXT": "131072", "HAPILOT_AGENT_MAX_OUTPUT": "8000"}).agent_context == 131072
+    from src.config import ConfigError
+
+    for env in ({"HAPILOT_AGENT_CONTEXT": "1000"}, {"HAPILOT_AGENT_CONTEXT": "x"},
+                {"HAPILOT_AGENT_CONTEXT": "32768", "HAPILOT_AGENT_MAX_OUTPUT": "32768"}):
+        with pytest.raises(ConfigError):
+            load_settings(env)
+    engine = AgentEngine(get_settings(), workspace_root=tmp_path / "ws")
+    assert engine.spec(Turn("c", "p"))["modelLimits"] == {"contextWindow": 65536, "maxOutput": 16000}
+    off = AgentEngine(dataclasses.replace(get_settings(), agent_context=0), workspace_root=tmp_path / "ws")
+    assert "modelLimits" not in off.spec(Turn("c", "p"))
+
+
+def _long_history(parts=4, chars=40000):
+    history = []
+    for n in range(parts):
+        history += [
+            {"id": f"u{n}", "role": "user", "content": [{"type": "text", "text": f"Zadanie {n}"}]},
+            {"id": f"a{n}", "role": "assistant", "content": [
+                {"type": "tool_use", "id": f"t{n}", "name": "editor",
+                 "input": {"path": f"/praca/wyniki/p{n}.tex", "new_text": "x" * chars}}]},
+            {"id": f"r{n}", "role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": f"t{n}", "name": "editor", "content": "ok"}]},
+            {"id": f"f{n}", "role": "assistant", "content": [{"type": "text", "text": f"Gotowe {n}"}]},
+        ]
+    return history
+
+
+def test_a_long_history_is_shortened_before_the_turn(make_engine):
+    engine, ui = make_engine(), RecordingUI()
+    history = _long_history()
+    result = asyncio.run(engine.run_turn(Turn("czat-d", "Następne zadanie", history=history), ui))
+    assert result.status == "ok"
+    sent = json.loads((result.run_dir / "messages_in.json").read_text())
+    assert len(json.dumps(sent)) < len(json.dumps(history)) / 2
+    assert sent[-4:] == history[-4:]  # the latest part stays whole
+    fit = json.loads((result.run_dir / "historia.json").read_text())
+    assert fit["collapsed"] >= 1 and fit["after"] < fit["before"] and fit["budget"] == 49536
+    assert ui.events[0] == {"ev": "notice", "reason": "history_trimmed", "message": agent_engine.TRIMMED_NOTE}
+    # what the chat keeps is the shortened history: the next turn does not shorten it again
+    again = asyncio.run(engine.run_turn(Turn("czat-d", "Jeszcze", history=result.messages), RecordingUI()))
+    assert json.loads((again.run_dir / "historia.json").read_text())["collapsed"] == 0
+
+
+def test_a_short_history_goes_as_it_is(make_engine):
+    engine, ui = make_engine(), RecordingUI()
+    history = _long_history(parts=1, chars=100)
+    result = asyncio.run(engine.run_turn(Turn("czat-e", "Pytanie", history=history), ui))
+    assert json.loads((result.run_dir / "messages_in.json").read_text()) == history
+    assert not any(e.get("reason") == "history_trimmed" for e in ui.events)
+
+
+def test_an_overflow_runs_the_turn_once_more_with_all_of_the_history_shortened(make_engine):
+    engine, ui = make_engine("overflow_once"), RecordingUI()
+    history = _long_history(parts=2, chars=500)
+    result = asyncio.run(engine.run_turn(Turn("czat-f", "Przeczytaj arkusze", history=history), ui))
+    assert result.status == "ok" and result.text == "Gotowe."
+    notices = [e for e in ui.events if e.get("reason") == "history_trimmed"]
+    assert [n["message"] for n in notices] == [agent_engine.RETRY_NOTE]
+    sent = json.loads((result.run_dir / "messages_in.json").read_text())
+    assert not any(b.get("type") == "tool_use" for m in sent for b in m["content"])
+    assert json.loads((result.run_dir / "historia.json").read_text())["retry"] is True
+    assert len(list(result.run_dir.parent.iterdir())) == 2
+
+
+def test_a_second_overflow_gives_a_plain_message(make_engine):
+    engine, ui = make_engine("overflow"), RecordingUI()
+    result = asyncio.run(engine.run_turn(Turn("czat-g", "Przeczytaj", history=_long_history(parts=1)), ui))
+    assert result.status == "error"
+    assert result.error == agent_engine.TOO_LONG.format(limit=65536)
+    assert "65536 tokenów" in result.error and "Zacznij nową rozmowę" in result.error
+
+
+def test_overflow_detection():
+    assert agent_engine.is_overflow("request (69197 tokens) exceeds the available context size (65536 tokens)")
+    assert agent_engine.is_overflow("The conversation still exceeds the model's context window after compacting it")
+    assert not agent_engine.is_overflow("bridge timeout")
+    assert not agent_engine.is_overflow(None)

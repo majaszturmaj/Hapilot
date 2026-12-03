@@ -111,10 +111,12 @@ What v3 needs besides the v2 setup:
 The relay restarts with Docker (`--restart unless-stopped`); after a reboot, start the model server, then
 `agent up` and `ui ensure`, in that order. `agent down` removes the relay and leaves the image and network.
 
-Settings (all optional): `HAPILOT_AGENT_MODEL`, `HAPILOT_AGENT_UPSTREAM`, `HAPILOT_AGENT_IMAGE` (`hapilot-agent:0.10`),
+Settings (all optional): `HAPILOT_AGENT_MODEL`, `HAPILOT_AGENT_UPSTREAM`, `HAPILOT_AGENT_IMAGE` (`hapilot-agent:0.11`),
 `HAPILOT_AGENT_NETWORK` (`hapilot-v3-izolowana`), `HAPILOT_AGENT_RELAY` (`hapilot-v3-przekaznik`),
-`HAPILOT_AGENT_TIMEOUT` (900 s per message), `HAPILOT_AGENT_EMAIL` (`off`; `on` offers e-mail drafts through n8n,
-each one approved in the chat), `HAPILOT_AGENT_RULES` (the rules file, default `agent/rules/hapilot.md`),
+`HAPILOT_AGENT_TIMEOUT` (900 s per message), `HAPILOT_AGENT_CONTEXT` and `HAPILOT_AGENT_MAX_OUTPUT` (the model server's
+window and reply reserve, default 65536 and 16000 as llama-server's `-c` and `-n`; keep them equal to the server's
+settings: the agent compacts its work and shortens the chat's history against them, `0` turns this off),
+`HAPILOT_AGENT_EMAIL` (`off`; `on` offers e-mail drafts through n8n, each one approved in the chat), `HAPILOT_AGENT_RULES` (the rules file, default `agent/rules/hapilot.md`),
 `HAPILOT_AGENT_WORKSPACE_DIR` (per-conversation folders, default `<data folder>/agent_workspace`). Two installs on one
 machine need their own network and relay names.
 

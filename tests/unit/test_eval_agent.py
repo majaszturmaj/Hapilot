@@ -149,6 +149,7 @@ def test_task_with_answer_format_runs_in_the_container_and_keeps_the_interface(c
     spec = json.loads((out / "workspaces" / "T1" / "run" / "spec.json").read_text())
     assert spec["mode"] == "yolo" and spec["answer"]["corrections"] == 1 and spec["approval"]["ask"] == []
     assert "events" not in spec and "ask" not in spec and spec["modelId"] == "qwen3.6-27b-q4km"
+    assert "modelLimits" not in spec  # evaluation keeps the measured set-up
     assert spec["prompt"].startswith("Dziś jest środa, 14 października 2026 r.")
     assert "- odpowiedz: liczba dni" in spec["prompt"] and "/praca/odpowiedz.json" in spec["prompt"]
     assert (out / "egress.jsonl").read_text() == ""

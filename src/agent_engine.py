@@ -16,6 +16,12 @@ UI by the same coroutine that runs the turn, so they appear in the user's own ch
 Stopping: cancelling ``run_turn`` (the UI's stop button) sends SIGTERM to the runner, which aborts the session and
 still writes the conversation so far; after ``STOP_WAIT_S`` the container is killed. A turn waiting in the queue just
 leaves it. The whole turn is limited to HAPILOT_AGENT_TIMEOUT plus a grace period.
+
+Context (0.4.8): with HAPILOT_AGENT_CONTEXT set (the model server's window; HAPILOT_AGENT_MAX_OUTPUT its reply
+reserve) the runner gets the limits (the SDK's own compaction and overflow recovery then work, run_task.mjs), the
+history is shortened before a turn when it passes half of the input budget (src/agent_history.py, recorded in the run
+folder's ``historia.json``), and a turn that still ends with "too long for the model" runs once more with every earlier
+part of the conversation shortened; if that fails too, the user gets a plain Polish message instead of the server's.
 """
 
 from __future__ import annotations
@@ -32,12 +38,13 @@ import signal
 import subprocess
 import tempfile
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 from typing import Awaitable, Callable, Optional, Protocol
 
 from src.agent_bridge import Bridge
+from src.agent_history import fit_history
 from src.agent_workspace import ADDED, DOCS, ROOT, TEXT, UPLOADS, Workspace, folder_name
 from src.config import Settings, get_settings
 
@@ -68,6 +75,20 @@ STOP_WAIT_S = 20
 QUESTION_TIMEOUT_S = 900
 STDOUT_LIMIT = 4 * 1024 * 1024
 NO_ANSWER = "(użytkownik nie odpowiedział)"
+# "too long for the model": llama.cpp's answer, the runner's marked form of it, the SDK's overflow messages
+OVERFLOW = re.compile(r"exceeds the available context size|context length exceeded|context_length_exceeded"
+                      r"|exceeds? the model's context window", re.IGNORECASE)
+TRIMMED_NOTE = ("Rozmowa jest długa: starsze kroki (wywołania narzędzi i ich wyniki) usunąłem z pamięci modelu, "
+                "zostały pytania, odpowiedzi i nazwy plików. Pliki tej rozmowy są nadal dostępne.")
+RETRY_NOTE = ("Ta rozmowa przekroczyła pamięć modelu. Skracam całą wcześniejszą część rozmowy i zaczynam zadanie "
+              "jeszcze raz.")
+TOO_LONG = ("ta rozmowa jest już za długa dla modelu (limit {limit} tokenów), nawet po skróceniu historii. "
+            "Zacznij nową rozmowę i podziel zadanie na mniejsze części; pliki z tej rozmowy zostają tutaj do pobrania.")
+
+
+def is_overflow(error: Optional[str]) -> bool:
+    """The turn failed because the request was longer than the model's window."""
+    return bool(error) and bool(OVERFLOW.search(error))
 
 WEEKDAYS = ["poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota", "niedziela"]
 MONTHS = ["stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca", "sierpnia", "września",
@@ -228,6 +249,8 @@ class AgentEngine:
         rules = Path(s.agent_rules) if s.agent_rules else None
         if rules and rules.is_file():
             spec["rules"] = [{"name": "hapilot", "instructions": rules.read_text(encoding="utf-8")}]
+        if s.agent_context > 0:
+            spec["modelLimits"] = {"contextWindow": s.agent_context, "maxOutput": s.agent_max_output}
         return spec
 
     # ----------------------------------------------------------------- turns
@@ -245,11 +268,35 @@ class AgentEngine:
             await self.queue.acquire(ticket, ui.queued)
             try:
                 await ui.queued(0)
-                return await self._run(turn, ui, n)
+                return await self._attempts(turn, ui, n)
             finally:
                 await self.queue.release(ticket)
         finally:
             self._chats.discard(turn.chat_id)
+
+    async def _attempts(self, turn: Turn, ui: TurnUI, n: int) -> TurnResult:
+        """The turn with its history fitted to the model's window; once more with all of it shortened when the model
+        still found the request too long."""
+        s = self.settings
+        if s.agent_context <= 0:
+            return await self._run(turn, ui, n)
+        history, fit = fit_history(turn.history, s.agent_context, s.agent_max_output)
+        if fit["collapsed"]:
+            await _safely(ui.event({"ev": "notice", "reason": "history_trimmed", "message": TRIMMED_NOTE}))
+        first = await self._run(replace(turn, history=history), ui, n, fit=fit)
+        if first.status != "error" or not is_overflow(first.error):
+            return first
+        history, fit = fit_history(turn.history, s.agent_context, s.agent_max_output, force=True)
+        await _safely(ui.event({"ev": "notice", "reason": "history_trimmed", "message": RETRY_NOTE}))
+        second = await self._run(replace(turn, history=history), ui, next(self._numbers),
+                                 fit={**fit, "retry": True})
+        names = {f["name"] for f in second.files}
+        second.files = [f for f in first.files if f["name"] not in names] + second.files
+        for tool, count in first.tool_calls.items():
+            second.tool_calls[tool] = second.tool_calls.get(tool, 0) + count
+        if second.status == "error" and is_overflow(second.error):
+            second.error = TOO_LONG.format(limit=s.agent_context)
+        return second
 
     def abort(self, chat_id: str) -> bool:
         """Ask the running turn of a chat to stop (SIGTERM to the runner); True when one was running."""
@@ -260,7 +307,7 @@ class AgentEngine:
             running[1].send_signal(signal.SIGTERM)
         return True
 
-    async def _run(self, turn: Turn, ui: TurnUI, n: int) -> TurnResult:
+    async def _run(self, turn: Turn, ui: TurnUI, n: int, fit: Optional[dict] = None) -> TurnResult:
         loop = asyncio.get_running_loop()
         ws = Workspace(turn.chat_id, root=self.workspace_root).prepare()
         run = ws.dir / "przebiegi" / f"{time.strftime('%Y%m%d-%H%M%S')}-{n}"
@@ -268,6 +315,8 @@ class AgentEngine:
         run.mkdir(parents=True)
         dom.mkdir(exist_ok=True)
         (run / "messages_in.json").write_text(json.dumps(turn.history or [], ensure_ascii=False), encoding="utf-8")
+        if fit is not None:  # token estimates of the history before and after fitting it to the window
+            (run / "historia.json").write_text(json.dumps(fit), encoding="utf-8")
         (run / "spec.json").write_text(json.dumps(self.spec(turn), ensure_ascii=False, indent=2), encoding="utf-8")
         before = _snapshot(ws)
         inbox: asyncio.Queue = asyncio.Queue()

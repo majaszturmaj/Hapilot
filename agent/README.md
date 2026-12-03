@@ -16,7 +16,7 @@ measured: same SDK source, same session settings, same task prompt and document 
 | `runner/run_task.mjs` | one task, one SDK session, configured like `cline -y --json` 3.0.74; writes a result file and a JSONL trace of every tool call |
 | `runner/egress_guard.mjs` | loaded first: records every outbound connection of the runner and refuses all but the model endpoint |
 | `runner/package.json`, `package-lock.json` | SDK 0.2.0 with the dependency tree of the CLI 3.0.74 build: derived from its `bun.lock` (tag `cli-v3.0.74`) by `runner/bun2npm.py`, same versions and integrity hashes; the CLI build's patch of `ollama-ai-provider-v2` is not applied (not used with an OpenAI-compatible endpoint) |
-| `../sandbox/agent.Dockerfile` | image `hapilot-agent:0.10` = `hapilot-sandbox:0.2` + Node 22.23.4 + the runner + the MCP server (0.2: stage 0; 0.3: stage 2, without rules; 0.4: stage 3, without the chat mode; 0.5: stage 4; 0.6: stage 5, the answer check; 0.7: semantic_search as a fallback; 0.8: built during the image fix, never used; 0.9: image parts of model requests replaced by a note; 0.10: grep wrapper for a cut-off search pattern) |
+| `../sandbox/agent.Dockerfile` | image `hapilot-agent:0.11` = `hapilot-sandbox:0.2` + Node 22.23.4 + the runner + the MCP server (0.2: stage 0; 0.3: stage 2, without rules; 0.4: stage 3, without the chat mode; 0.5: stage 4; 0.6: stage 5, the answer check; 0.7: semantic_search as a fallback; 0.8: built during the image fix, never used; 0.9: image parts of model requests replaced by a note; 0.10: grep wrapper for a cut-off search pattern; 0.11: the model's context limits and llama.cpp's overflow answer for the SDK) |
 | `spike/spike.py` | runs a task set through the container (one fresh container per task) and scores it with the set's own scorer |
 | `spike/fake_openai.py` | scripted OpenAI-compatible server for a dry run without a model |
 
@@ -84,10 +84,11 @@ Stage 4 puts the engine behind the chat UI (`HAPILOT_ENGINE=v3`; v2 stays the de
 | `runner/run_task.mjs` | `mode: "act"` for the chat (Cline's interactive mode: the answer is text, `ask_question` on; web fetch and skills off), `events: "stdout"`, `ask.bridge`, `initialMessagesPath` / `messagesPath`, abort on SIGTERM |
 | `spike/engine_run.py` | the engine without the UI against a scripted model (question, approval, history, queue, stop) |
 
-Settings: `HAPILOT_AGENT_IMAGE` (`hapilot-agent:0.10`), `HAPILOT_AGENT_NETWORK`, `HAPILOT_AGENT_MODEL_URL` (local
+Settings: `HAPILOT_AGENT_IMAGE` (`hapilot-agent:0.11`), `HAPILOT_AGENT_NETWORK`, `HAPILOT_AGENT_MODEL_URL` (local
 address or the relay host `model`), `HAPILOT_AGENT_MODEL`, `HAPILOT_AGENT_ALLOW`, `HAPILOT_AGENT_TIMEOUT` (60–7200 s),
-`HAPILOT_AGENT_EMAIL` (on/off), `HAPILOT_AGENT_RULES`. The eval runs keep the non-interactive mode; on the tuning set
-the chat mode scored 28/28 (2026-11-19).
+`HAPILOT_AGENT_EMAIL` (on/off), `HAPILOT_AGENT_RULES`, `HAPILOT_AGENT_CONTEXT` / `HAPILOT_AGENT_MAX_OUTPUT` (the model
+server's window and reply reserve, 65536 / 16000; 0.4.8, "Context window" below). The eval runs keep the
+non-interactive mode; on the tuning set the chat mode scored 28/28 (2026-11-19).
 
 Stage 5 brings v3 into the evaluation interface and the integration suite:
 
@@ -127,12 +128,25 @@ a few seconds of UI downtime:
 | a question that asks for `semantic_search` | ok, 15 s; one search, 1 document named |
 | rollback to v2 (LM Studio model back, UI up) | model answering, UI up; then v3 again |
 
+Context window (0.4.8). A chat sends its whole earlier conversation with every turn; on the pilot a chat with three
+jobs reached 68,828 tokens against llama-server's 65,536 and every later message in it failed. Three layers now keep
+a chat within the window (`HAPILOT_AGENT_CONTEXT` / `HAPILOT_AGENT_MAX_OUTPUT`, as the server's `-c` / `-n`):
+
+| Layer | Where | What |
+|---|---|---|
+| model limits for the SDK | `runner/model_limits.mjs`, spec `modelLimits` | the session's `knownModels[modelId]` gets the window and the input budget (window − reply reserve): in SDK 0.2.0 automatic compaction runs only with these, so it never ran before; llama.cpp's "exceeds the available context size" answer is marked as `context_length_exceeded`, which the SDK recognises, so it compacts once and retries (trace: `model_limits`, `overflow_marked`) |
+| history fitted before a turn | `../src/agent_history.py` | above half of the input budget, the oldest parts of the chat (oldest first, down to a quarter) keep only the user's message and the agent's answer; a Polish note in the user's message names the tools and files used, so the agent can read a file again; run folder `historia.json` (token estimates) |
+| one more attempt | `../src/agent_engine.py` | a turn that still ends with an overflow runs again with every earlier part shortened; then a plain Polish message instead of the server's |
+
+Evaluation runs (`src/eval`) leave `modelLimits` out and keep the measured set-up.
+
 Container: internal Docker network whose only reachable host is a relay to the local model server, non-root,
 read-only root filesystem, no capabilities, read-only documents, memory/CPU/process limits, no credentials.
 Telemetry: the runner creates no telemetry or feature-flag service; the SDK's Langfuse export is off for non-Cline
 providers unless explicitly configured (it is not); the egress log shows what was attempted.
 
-Tests: `node --test agent/runner/test/*.test.mjs` (egress guard, answer check; also in CI with the SDK's self-check),
+Tests: `node --test agent/runner/test/*.test.mjs` (egress guard, answer check, images, model limits; also in CI with
+the SDK's self-check), `tests/unit/test_agent_history.py` (history fitted to the window),
 `tests/unit/test_eval_agent.py` (evaluation runs against a fake runner), `tests/unit/test_v3_scripts.py`, `pytest tests/unit/test_v3_spike.py` (driver),
 `tests/unit/test_text_mirror.py` and `tests/unit/test_agent_workspace.py` (documents), `tests/unit/test_working_days.py`,
 `tests/unit/test_agent_mcp.py` (the MCP server over stdio, with a bridge on a real socket), `tests/unit/test_agent_engine.py`, `tests/unit/test_ui_agent.py` and

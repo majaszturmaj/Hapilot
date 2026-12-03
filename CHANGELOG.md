@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.4.8 — 2026-12-03 (engine v3: long chats stay within the model's window)
+
+- Found on the pilot: a chat with three jobs (a LaTeX document, a Word document, a read of two spreadsheet texts)
+  failed with llama-server's "request (68828 tokens) exceeds the available context size (65536 tokens)", and every
+  later message in that chat failed the same way. Each turn sends the chat's whole earlier conversation (all tool
+  results and the bodies of the files the agent wrote); the SDK's compaction never ran, because in SDK 0.2.0 it runs
+  only for a model with a known context window, and the SDK did not recognise llama.cpp's overflow answer, so its
+  compact-and-retry never fired either.
+- The runner gives the session the model's limits (`knownModels`: window, input budget = window − reply reserve), so
+  compaction starts at 90% of the budget, and marks llama.cpp's overflow answer as `context_length_exceeded`, so the
+  SDK compacts once and retries (`agent/runner/model_limits.mjs`, spec field `modelLimits`).
+- Before a turn the chat's history is shortened when it passes half of the input budget: the oldest parts keep the
+  user's message and the agent's answer, a note names the tools and files used (the files stay in the chat), down to a
+  quarter of the budget (`src/agent_history.py`; `historia.json` in the run folder). A chat that already failed this
+  way works again from its next message.
+- A turn that still ends with an overflow runs once more with every earlier part shortened; if that fails too, the user
+  gets a plain Polish message instead of the server's.
+- Settings `HAPILOT_AGENT_CONTEXT` (65536) and `HAPILOT_AGENT_MAX_OUTPUT` (16000), as llama-server's `-c` and `-n`;
+  `0` turns this off. Evaluation runs leave the limits out and keep the measured set-up. Agent image
+  `hapilot-agent:0.11`.
+
 ## v0.4.7 — 2026-11-23 (engine v3: no more loop stops on a cut-off grep)
 
 - Found in the dev-set check of v0.4.6 (26/28): in two tasks the agent's first grep calls reached the container

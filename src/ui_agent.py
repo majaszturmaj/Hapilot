@@ -496,7 +496,11 @@ class ChainlitTurn:
             step.output = f"{described}\n\n**Wynik:**\n\n{result}" if described else result
             step.end = utc_now()
             await step.update()
-        elif kind == "notice" and event.get("reason") in ("mistake_limit", "auto_compaction", "api_error"):
+        elif kind == "notice" and event.get("reason") == "history_trimmed":
+            await self._note_from_stream()  # a second attempt starts: what the first one wrote is only a note
+            await self._step("🧹 Pamięć rozmowy", _clip(str(event.get("message") or ""), SHOW_NOTE), done=True)
+        elif kind == "notice" and event.get("reason") in ("mistake_limit", "auto_compaction", "api_error",
+                                                          "context_overflow_recovery", "overflow_recovery_compaction"):
             await self._step("ℹ️ Komunikat", _clip(str(event.get("message") or ""), SHOW_NOTE), done=True)
 
     async def ask(self, question: str, options: list) -> str:

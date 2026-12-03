@@ -1,8 +1,8 @@
-# Hapilot v3 agent image (hapilot-agent:0.10): the sandbox image (Python data tools, TeX Live, TeX Gyre) plus Node 22
+# Hapilot v3 agent image (hapilot-agent:0.11): the sandbox image (Python data tools, TeX Live, TeX Gyre) plus Node 22
 # and the agent runner on the pinned Cline SDK 0.2.0 (Apache-2.0, see agent/runner/NOTICE).
 # One container per agent run: internal network (only the model relay is reachable), non-root, documents read-only,
 # read-only root filesystem, no capabilities, resource limits (agent/spike/spike.py shows the flags).
-# Build from the repository root: docker build -f sandbox/agent.Dockerfile -t hapilot-agent:0.10 .
+# Build from the repository root: docker build -f sandbox/agent.Dockerfile -t hapilot-agent:0.11 .
 # Existing tags are never rebuilt; a change gets a new tag (0.1: first build, its runner imported a name the SDK
 # does not export; 0.2: stage 0 runner; 0.3: stage 2, Hapilot's MCP server agent/mcp/hapilot_mcp.py with
 # src/working_days.py next to it; 0.4: stage 3, the runner adds Hapilot's rules to the system prompt; 0.5: stage 4,
@@ -10,7 +10,9 @@
 # stage 5, the answer check at submit_and_exit for evaluation runs, answer.mjs; 0.7: semantic_search described as a
 # fallback hint after ls and grep over the text mirror; 0.8: built while fixing image input, never used; 0.9:
 # no_images.mjs, image parts of model requests become a text note, so read_files on a chart no longer fails the turn;
-# 0.10: a grep wrapper that tells the agent when its search pattern arrived cut off, sandbox/agent/grep).
+# 0.10: a grep wrapper that tells the agent when its search pattern arrived cut off, sandbox/agent/grep; 0.11:
+# model_limits.mjs, the model's context window for the SDK's compaction and llama.cpp's overflow answer marked so the
+# SDK compacts and retries).
 
 # Node 22.23.4 from the official image, pinned by digest; npm only in this stage.
 FROM node:22-bookworm@sha256:7702d8aa4d5910871692af4480eb3ba86f23047a6417a44d857d06c95d060d3f AS runner
@@ -27,7 +29,8 @@ RUN pip install --no-cache-dir python-docx==1.2.0 pypdf==6.1.3
 COPY --from=runner /usr/local/bin/node /usr/local/bin/node
 COPY --from=runner /opt/hapilot-agent/node_modules /opt/hapilot-agent/node_modules
 COPY agent/runner/package.json agent/runner/package-lock.json agent/runner/run_task.mjs agent/runner/egress_guard.mjs \
-     agent/runner/answer.mjs agent/runner/no_images.mjs agent/runner/NOTICE agent/runner/LICENSE-cline-sdk /opt/hapilot-agent/
+     agent/runner/answer.mjs agent/runner/no_images.mjs agent/runner/model_limits.mjs agent/runner/NOTICE \
+     agent/runner/LICENSE-cline-sdk /opt/hapilot-agent/
 COPY agent/mcp/hapilot_mcp.py src/working_days.py /opt/hapilot-agent/mcp/
 # grep without a search pattern (a cut-off tool call) gets a message the model can act on; the rest goes to /usr/bin/grep
 COPY --chmod=755 sandbox/agent/grep /usr/local/bin/grep

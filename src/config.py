@@ -192,12 +192,15 @@ class Settings:
     agent_workspace_root: Optional[Path] = None  # v3 agent: per-conversation folders (src/agent_workspace.py)
     # v3 engine in the UI (src/agent_engine.py); "v2" (default) keeps the LangGraph agent
     engine: str = "v2"
-    agent_image: str = "hapilot-agent:0.10"
+    agent_image: str = "hapilot-agent:0.11"
     agent_network: str = "hapilot-v3-izolowana"
     agent_model_url: str = "http://model:8000/v1"  # as the container sees it: the relay on its internal network
     agent_model: str = "qwen3.6-27b-q4km"
     agent_allow: str = "model:8000"
     agent_timeout: int = 900
+    # the model server's window (llama-server -c) and reply reserve (-n); 0 = unknown: no limits, no history fitting
+    agent_context: int = 65536
+    agent_max_output: int = 16000
     agent_email: bool = False
     agent_rules: Optional[Path] = None
     # the relay container (hapilotctl agent up) and where it forwards: the local model server, as the Docker bridge
@@ -284,6 +287,13 @@ def load_settings(env: Optional[Mapping[str, str]] = None) -> Settings:
     assert_local_url(f"http://{upstream}/")
     if (urlparse(agent_url).hostname or "") != AGENT_RELAY_HOST:
         assert_local_url(agent_url)
+    agent_context = int(number("HAPILOT_AGENT_CONTEXT", "65536", 0, 10_000_000))
+    if 0 < agent_context < 4096:
+        raise ConfigError("HAPILOT_AGENT_CONTEXT: the model's window in tokens (llama-server -c), at least 4096; "
+                          "0 = unknown")
+    agent_max_output = int(number("HAPILOT_AGENT_MAX_OUTPUT", "16000", 0, 1_000_000))
+    if agent_context and agent_max_output >= agent_context:
+        raise ConfigError("HAPILOT_AGENT_MAX_OUTPUT must be smaller than HAPILOT_AGENT_CONTEXT")
 
     def flag(name: str, default: str) -> bool:
         value = get(name, default).strip().lower()
@@ -329,12 +339,14 @@ def load_settings(env: Optional[Mapping[str, str]] = None) -> Settings:
         kb_trash_days=int(number("HAPILOT_KB_TRASH_DAYS", "30", 1, 3650)),
         agent_workspace_root=path("HAPILOT_AGENT_WORKSPACE_DIR", data_dir / "agent_workspace"),
         engine=engine,
-        agent_image=get("HAPILOT_AGENT_IMAGE", "hapilot-agent:0.10").strip(),
+        agent_image=get("HAPILOT_AGENT_IMAGE", "hapilot-agent:0.11").strip(),
         agent_network=get("HAPILOT_AGENT_NETWORK", "hapilot-v3-izolowana").strip(),
         agent_model_url=agent_url,
         agent_model=get("HAPILOT_AGENT_MODEL", "qwen3.6-27b-q4km").strip(),
         agent_allow=get("HAPILOT_AGENT_ALLOW", "model:8000").strip(),
         agent_timeout=int(number("HAPILOT_AGENT_TIMEOUT", "900", 60, 7200)),
+        agent_context=agent_context,
+        agent_max_output=agent_max_output,
         agent_email=flag("HAPILOT_AGENT_EMAIL", "off"),
         agent_rules=path("HAPILOT_AGENT_RULES", PROJECT_ROOT / "agent" / "rules" / "hapilot.md"),
         agent_relay=get("HAPILOT_AGENT_RELAY", "hapilot-v3-przekaznik").strip(),
