@@ -113,6 +113,23 @@ def describe_output(output: str, error: Optional[str]) -> str:
     return f"```text\n{_clip(str(text), SHOW_OUTPUT)}\n```" if text else "(brak wyniku)"
 
 
+COMPACTED_NOTE = "Zadanie ma już dużo kroków: streściłem wcześniejsze z nich, żeby zmieścić się w pamięci modelu."
+OVERFLOW_NOTE = "Zapytanie przekroczyło pamięć modelu: skracam wcześniejsze kroki zadania i ponawiam."
+
+
+def notice_text(event: dict) -> Optional[str]:
+    """What a runner notice shows in the steps (None: nothing). The SDK's compaction notices come in pairs
+    ("…-compacting", "…-compacted") and in English; the overflow recovery's carry no reason, only their message."""
+    reason, message = event.get("reason"), str(event.get("message") or "")
+    if reason in ("mistake_limit", "api_error"):
+        return _clip(message, SHOW_NOTE)
+    if reason == "auto_compaction":
+        return COMPACTED_NOTE if message.endswith("compacted") else None
+    if message.startswith("context window exceeded"):
+        return OVERFLOW_NOTE
+    return None
+
+
 def queue_note(position: int) -> str:
     ahead = "1 zapytanie" if position == 1 else f"{position} zapytania" if position < 5 else f"{position} zapytań"
     return (f"⏳ Model odpowiada teraz komuś innemu. Przed Tobą: **{ahead}**. "
@@ -499,9 +516,8 @@ class ChainlitTurn:
         elif kind == "notice" and event.get("reason") == "history_trimmed":
             await self._note_from_stream()  # a second attempt starts: what the first one wrote is only a note
             await self._step("🧹 Pamięć rozmowy", _clip(str(event.get("message") or ""), SHOW_NOTE), done=True)
-        elif kind == "notice" and event.get("reason") in ("mistake_limit", "auto_compaction", "api_error",
-                                                          "context_overflow_recovery", "overflow_recovery_compaction"):
-            await self._step("ℹ️ Komunikat", _clip(str(event.get("message") or ""), SHOW_NOTE), done=True)
+        elif kind == "notice" and (note := notice_text(event)):
+            await self._step("ℹ️ Komunikat", note, done=True)
 
     async def ask(self, question: str, options: list) -> str:
         cl = self.cl

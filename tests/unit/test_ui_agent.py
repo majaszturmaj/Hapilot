@@ -48,3 +48,16 @@ def test_answer_text_and_files():
     assert "Przekroczony czas" in answer_text(_result("timeout", ""), "")
     assert file_list([]) == "" and "Plik do pobrania" in file_list([{"name": "a"}])
     assert "Pliki do pobrania" in file_list([{"name": "a"}, {"name": "b"}])
+
+
+def test_runner_notices_shown_in_the_steps():
+    """As the SDK 0.2.0 sends them (fake-model check on the GPU host, 2026-12-03): compaction in pairs, in English;
+    the overflow recovery's notices without a reason."""
+    from src.ui_agent import COMPACTED_NOTE, OVERFLOW_NOTE, notice_text
+
+    assert notice_text({"reason": "auto_compaction", "message": "auto-compacting"}) is None
+    assert notice_text({"reason": "auto_compaction", "message": "auto-compacted"}) == COMPACTED_NOTE
+    assert notice_text({"reason": None, "message": "context window exceeded — compacting and retrying"}) == OVERFLOW_NOTE
+    assert notice_text({"reason": None, "message": "overflow-recovery-compacted"}) is None
+    assert notice_text({"reason": "compaction_budget_emergency", "message": "compaction-budget-adjusted"}) is None
+    assert notice_text({"reason": "mistake_limit", "message": "max consecutive mistakes"}) == "max consecutive mistakes"
