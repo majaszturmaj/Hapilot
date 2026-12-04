@@ -32,6 +32,9 @@
   live: what was written there was saved under its id again. The server now tells every tab still showing a deleted
   chat (Chainlit's window message, handled in `public/panel_tab.js`) to open a new chat; a page that asks for a chat
   deleted in the meantime gets a new chat id.
+- The header links "🕸️ Panel agenta" and "✍️ Mój podpis" show right after logging in. Chainlit logs in without
+  reloading the page, and the page loaded at /login had been told "not logged in", so the links appeared only after
+  switching to another browser tab and back; `public/panel_tab.js` now checks again when the header is drawn anew.
 - A deleted chat stays deleted: its id is kept in `deleted_threads` (`src/chat_store.py`), and later writes to it
   (Chainlit saving a tab's session on disconnect, steps, files, agent state) are ignored. Before, they created the
   chat again without an owner — invisible, but with its messages in the database (7 such chats on the pilot).

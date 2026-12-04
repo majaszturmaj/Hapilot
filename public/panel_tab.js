@@ -101,20 +101,36 @@
     }
   }
 
+  let checking = false;
   async function check() {
+    if (checking) return;
+    checking = true;
     try {
       const res = await fetch("/hapilot/admin/api/me", { credentials: "same-origin" });
       const me = res.ok ? await res.json() : null;
       canOpen = Boolean(me);  // any logged-in user may open the panel
       if (me) link.textContent = me.admin ? "⚙️ Panel agenta (administrator)" : "🕸️ Panel agenta";
     } catch (e) { canOpen = false; }
+    checking = false;
     if (!canOpen) for (const id of ["hapilot-admin-link", "hapilot-signature-link"]) { const old = document.getElementById(id); if (old) old.remove(); }
     place();
   }
 
+  // Chainlit logs in without reloading the page: a page first loaded at /login was told "not logged in", so the
+  // check runs again whenever the header is drawn anew (after the login, or when Chainlit re-renders it).
+  let header = null;
+  function watch() {
+    const about = document.getElementById("readme-button");
+    if (about && about !== header) {
+      header = about;
+      if (!canOpen) { check(); return; }
+    }
+    if (canOpen) place();
+  }
+
   function start() {
     check();
-    new MutationObserver(() => { if (canOpen) place(); }).observe(document.body, { childList: true, subtree: true });
+    new MutationObserver(watch).observe(document.body, { childList: true, subtree: true });
     window.addEventListener("focus", check);
   }
 
