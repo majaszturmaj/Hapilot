@@ -94,6 +94,28 @@ def test_agent_state_round_trip_and_delete(store):
     assert store.list_threads(admin["id"])[0] == []
 
 
+def test_a_deleted_chat_is_not_created_again_by_later_writes(store):
+    """A tab that still had the chat open saves its session on disconnect, and work still running in the chat saves
+    steps and agent state: before, each of these created the chat again, without an owner (pilot, issue 4)."""
+    admin = store.create_user("admin")
+    _chat(store, "t1", admin, "Cennik")
+    _chat(store, "t2", admin, "Urlopy")
+    assert not store.is_deleted("t1")
+    store.delete_thread("t1")
+    store.update_thread("t1", metadata={"id": "t1", "env": "{}"})          # Chainlit's persist_user_session
+    store.update_thread("t1", user_id=admin["id"], name="Cennik")
+    store.upsert_step({"id": "t1-s2", "threadId": "t1", "type": "assistant_message", "output": "60 zł"})
+    store.upsert_element({"id": "e1", "threadId": "t1", "type": "file", "name": "oferta.pdf"})
+    store.save_state("t1", "v3_messages", [{"role": "user", "content": "Ile?"}])
+    assert store.is_deleted("t1") and store.get_thread("t1") is None and store.load_state("t1") == {}
+    assert store.get_element("t1", "e1") is None and store.thread_author("t1") == ""
+    for table in ("threads", "steps", "elements", "agent_state"):
+        column = "id" if table == "threads" else "thread_id"
+        assert store._q(f"SELECT COUNT(*) AS n FROM {table} WHERE {column} = 't1'")[0]["n"] == 0
+    assert [t["name"] for t in store.list_threads(admin["id"])[0]] == ["Urlopy"]  # the other chat is untouched
+    store.delete_thread("t1")                                              # deleting twice is harmless
+
+
 def test_concurrent_first_steps_create_the_thread_once(store):
     """Chainlit saves the first steps of a chat in parallel; each may be the one that creates the thread."""
     import time

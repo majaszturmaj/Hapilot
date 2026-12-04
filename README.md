@@ -158,8 +158,10 @@ in the agent panel (tab **👥 Użytkownicy**, administrators), and every user c
 ([src/ui_users.py](src/ui_users.py)). With login on, chats are kept per user in
 `var/chat_history.sqlite` (`HAPILOT_CHAT_DB`): past chats are listed in the left sidebar, each user sees
 only their own, and a reopened chat continues with its earlier messages, workspace files and side panel
-([src/chat_store.py](src/chat_store.py), [src/ui_history.py](src/ui_history.py)). Deleting a chat removes
-it from the history together with its workspace files (`var/workspace/<chat id>/`) and its attachment index.
+([src/chat_store.py](src/chat_store.py), [src/ui_history.py](src/ui_history.py)). Deleting a chat first stops
+work still running in it (as ⏹ would), then removes it from the history together with its workspace files
+(`var/workspace/<chat id>/`, the v3 agent's folder) and its attachment index; a tab still showing it opens a new chat,
+and later writes to the deleted chat are ignored.
 
 With login on, every user also gets the **agent panel** (`/hapilot/admin`, link in the chat header): the agent
 graph drawn from the loaded extensions, and **custom nodes** — prompt-only nodes (one model call with their own

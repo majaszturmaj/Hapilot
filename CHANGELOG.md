@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.4.9 — in progress (pilot feedback)
+## v0.4.9 — 2026-12-04 (pilot feedback: accounts, Word fonts, deleting chats)
 
 - Accounts in the agent panel (a tester's report: an administrator could not add users). New tab **👥 Użytkownicy**
   for administrators: add an account (generated password shown once, or a typed one of at least 10 characters), set a
@@ -26,6 +26,18 @@
   it and to run the check. Agent image `hapilot-agent:0.12`.
 - The new-chat dialog no longer says what happens without logging in (nobody gets in without logging in); it says the
   current chat stays in the history on the left.
+- Deleting the open chat clears it from the screen (a tester's report: its text and files stayed). Chainlit 2.9.6
+  clears the screen, then waits 300 ms and sends the delete; meanwhile the page `/thread/<id>` opened the chat again
+  in a new session, and after the delete the start page led back to it, so the deleted chat stayed on the screen,
+  live: what was written there was saved under its id again. The server now tells every tab still showing a deleted
+  chat (Chainlit's window message, handled in `public/panel_tab.js`) to open a new chat; a page that asks for a chat
+  deleted in the meantime gets a new chat id.
+- A deleted chat stays deleted: its id is kept in `deleted_threads` (`src/chat_store.py`), and later writes to it
+  (Chainlit saving a tab's session on disconnect, steps, files, agent state) are ignored. Before, they created the
+  chat again without an owner — invisible, but with its messages in the database (7 such chats on the pilot).
+- Deleting a chat first stops work still running in it, as ⏹ would (an answer being written, the v3 agent's
+  container; `src/ui_activity.py` keeps each running handler under its chat), and waits up to 30 s for it to end;
+  only then are its rows and files removed, so a running answer can no longer leave a workspace folder behind.
 
 ## v0.4.8 — 2026-12-03 (engine v3: long chats stay within the model's window)
 

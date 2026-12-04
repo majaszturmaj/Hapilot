@@ -21,6 +21,7 @@ container, its steps, questions, approvals and files, the GPU queue, the stop bu
 import json
 import os
 import sys
+import uuid
 from pathlib import Path
 from typing import Optional
 
@@ -105,7 +106,7 @@ _STORE = None
 
 if users_file():
     from src.chat_store import ChatStore
-    from src.ui_history import HistoryDataLayer, db_path
+    from src.ui_history import LEAVE_MESSAGE, HistoryDataLayer, db_path
 
     _STORE = ChatStore(db_path())
 
@@ -200,6 +201,11 @@ def _v3() -> bool:
 @ui_activity.tracked
 async def start():
     settings = get_settings()
+    if _STORE is not None and await cl.make_async(_STORE.is_deleted)(_chat()):
+        # the page asked to resume a chat deleted in the meantime (src/ui_history.py); Chainlit then starts a new chat
+        # under the deleted id, whose messages would not be saved: a new id, and the page opens a clean new chat
+        cl.context.session.thread_id = str(uuid.uuid4())
+        await cl.send_window_message(LEAVE_MESSAGE)
     _state()
     cl.user_session.set("last_generated_file", "")
     cl.user_session.set("profile", settings.default_profile)

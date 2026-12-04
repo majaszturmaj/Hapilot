@@ -121,3 +121,14 @@
   if (document.body) start();
   else document.addEventListener("DOMContentLoaded", start);
 })();
+
+// A deleted chat leaves the screen (src/ui_history.py LEAVE_MESSAGE). Deleting the open chat, Chainlit 2.9.6 clears
+// the screen, but while the delete request is on its way the page /thread/<id> opens the chat again; the server then
+// tells every tab still showing the chat, and the tab opens a clean new chat. Chainlit hands such a message on with
+// window.parent.postMessage, which is this window when Hapilot is not in a frame.
+(function () {
+  window.addEventListener("message", (event) => {
+    if (event.source !== window || event.origin !== window.location.origin) return;
+    if (event.data && event.data.hapilot === "chat_deleted") window.location.replace("/");
+  });
+})();

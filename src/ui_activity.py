@@ -4,10 +4,15 @@ While a chat handler runs — an answer, a document form the user is filling in,
 the UI counts it in ``<data dir>/run/ui_activity.json``, together with its PID and the time of the last change.
 The updater restarts the UI only when nothing runs and nothing has happened for a while, so an update never cuts
 an answer short.
+
+Each running handler is also kept under its chat's id: deleting a chat stops them (``stop_chat``, called by
+src/ui_history.py), as the ⏹ button would, so an answer still being written cannot save messages or files into a chat
+that was just deleted.
 """
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import functools
 import json
@@ -21,6 +26,7 @@ from src.config import get_settings
 
 _lock = threading.Lock()
 _active = 0
+_chat_tasks: dict[str, set] = {}   # chat (thread) id → its running handler tasks
 
 
 def status_file() -> Path:
@@ -41,18 +47,48 @@ def _change(delta: int) -> None:
             pass  # the status file is a courtesy for the updater; the chat never fails because of it
 
 
+def _chat_id() -> Optional[str]:
+    """The chat the handler runs in (None outside a Chainlit session, e.g. in tests)."""
+    try:
+        from chainlit.context import context
+
+        return context.session.thread_id or None
+    except Exception:
+        return None
+
+
 def tracked(func):
-    """Decorator for async Chainlit handlers: counted as running while they run."""
+    """Decorator for async Chainlit handlers: counted as running while they run, and kept under their chat's id."""
 
     @functools.wraps(func)
     async def wrapper(*args, **kwargs):
         _change(+1)
+        chat, task = _chat_id(), asyncio.current_task()
+        if chat and task:
+            _chat_tasks.setdefault(chat, set()).add(task)
         try:
             return await func(*args, **kwargs)
         finally:
+            if chat and task:
+                tasks = _chat_tasks.get(chat, set())
+                tasks.discard(task)
+                if not tasks:
+                    _chat_tasks.pop(chat, None)
             _change(-1)
 
     return wrapper
+
+
+async def stop_chat(chat_id: str, timeout: float) -> int:
+    """Cancel the running handlers of a chat and wait up to ``timeout`` seconds for them to end; returns how many
+    were running. A cancelled v3 turn stops its agent container (src/agent_engine.py), as with the ⏹ button."""
+    current = asyncio.current_task()
+    tasks = [t for t in _chat_tasks.get(chat_id, ()) if t is not current and not t.done()]
+    for task in tasks:
+        task.cancel()
+    if tasks:
+        await asyncio.wait(tasks, timeout=timeout)
+    return len(tasks)
 
 
 @contextlib.contextmanager

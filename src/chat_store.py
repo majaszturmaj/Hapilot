@@ -8,7 +8,11 @@ The agent's own state of a chat — the LangChain message history and the side p
 in ``agent_state`` rather than in Chainlit's thread metadata: that metadata is dropped as a whole once
 it exceeds 1 MB, and long attachments or panel turns with full documents would reach that.
 
-Deleting a chat also deletes its workspace files and attachment collection (``delete_chat_files``).
+Deleting a chat also deletes its workspace files and attachment collection (``delete_chat_files``), and its id
+is remembered (``deleted_threads``): later writes to a deleted chat are ignored instead of creating it again. Such
+writes come from a browser tab that still had the chat open (Chainlit saves its session when the tab disconnects)
+and from work that was still running in the chat; without this they left chats without an owner (invisible) and
+their messages and agent state in the database.
 
 Every user sees only their own chats: ``list_threads`` filters by user, and Chainlit refuses to open a
 thread whose ``get_thread_author`` is not the logged-in user.
@@ -43,6 +47,7 @@ CREATE TABLE IF NOT EXISTS feedbacks (
     id TEXT PRIMARY KEY, for_id TEXT NOT NULL, thread_id TEXT, value INTEGER NOT NULL, comment TEXT);
 CREATE TABLE IF NOT EXISTS agent_state (
     thread_id TEXT NOT NULL, key TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (thread_id, key));
+CREATE TABLE IF NOT EXISTS deleted_threads (id TEXT PRIMARY KEY, deleted_at TEXT NOT NULL);
 """
 
 
@@ -104,9 +109,16 @@ class ChatStore:
     # ------------------------------------------------------------------ threads
 
     @_atomic
+    def is_deleted(self, thread_id: str) -> bool:
+        return bool(self._q("SELECT 1 FROM deleted_threads WHERE id = ?", (thread_id,)))
+
+    @_atomic
     def update_thread(self, thread_id: str, name: Optional[str] = None, user_id: Optional[str] = None,
                       metadata: Optional[dict] = None, tags: Optional[list] = None) -> None:
-        """Create the thread if needed; set only the fields that are given (metadata is merged)."""
+        """Create the thread if needed; set only the fields that are given (metadata is merged). A deleted thread
+        stays deleted."""
+        if self.is_deleted(thread_id):
+            return
         rows = self._q("SELECT * FROM threads WHERE id = ?", (thread_id,))
         if not rows:
             self._q("INSERT OR IGNORE INTO threads (id, created_at) VALUES (?, ?)", (thread_id, now()))
@@ -173,6 +185,7 @@ class ChatStore:
 
     @_atomic
     def delete_thread(self, thread_id: str) -> None:
+        self._q("INSERT OR IGNORE INTO deleted_threads (id, deleted_at) VALUES (?, ?)", (thread_id, now()))
         for table, column in (("steps", "thread_id"), ("elements", "thread_id"), ("feedbacks", "thread_id"),
                               ("agent_state", "thread_id"), ("threads", "id")):
             self._q(f"DELETE FROM {table} WHERE {column} = ?", (thread_id,))
@@ -182,7 +195,7 @@ class ChatStore:
     @_atomic
     def upsert_step(self, step: dict) -> None:
         thread_id = step.get("threadId")
-        if not thread_id or not step.get("id"):
+        if not thread_id or not step.get("id") or self.is_deleted(thread_id):
             return
         self.update_thread(thread_id)
         rows = self._q("SELECT data, created_at FROM steps WHERE id = ?", (step["id"],))
@@ -201,7 +214,7 @@ class ChatStore:
 
     @_atomic
     def upsert_element(self, element: dict) -> None:
-        if not element.get("id"):
+        if not element.get("id") or (element.get("threadId") and self.is_deleted(element["threadId"])):
             return
         self._q("INSERT OR REPLACE INTO elements (id, thread_id, data) VALUES (?, ?, ?)",
                 (element["id"], element.get("threadId"), json.dumps(element, ensure_ascii=False)))
@@ -236,6 +249,8 @@ class ChatStore:
 
     @_atomic
     def save_state(self, thread_id: str, key: str, value: Any) -> None:
+        if self.is_deleted(thread_id):
+            return
         self._q("INSERT OR REPLACE INTO agent_state (thread_id, key, data) VALUES (?, ?, ?)",
                 (thread_id, key, json.dumps(value, ensure_ascii=False, default=str)))
 

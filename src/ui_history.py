@@ -7,6 +7,12 @@ the left sidebar and calls ``on_chat_resume`` when one is opened. The database i
 Elements: downloadable files (``cl.File`` of generated documents) are stored with their workspace path
 and served again through the side panel's token route (src/ui_panel.py); custom elements (the
 document form, the side panel) are not stored — a resumed chat gets its panel from the agent state.
+
+Deleting a chat (``delete_thread``): its running work is stopped first (an answer still being written, src/
+ui_activity.py), then its rows, panel links and files are removed and its id is remembered as deleted (src/
+chat_store.py). Browser tabs still showing it are sent to a new chat (``leave_deleted_chat``): deleting the open chat,
+Chainlit 2.9.6 clears the screen, but while the delete request is on its way the page at /thread/<id> opens the chat
+again in a new session, which then stays on the screen after the delete.
 """
 
 from __future__ import annotations
@@ -21,9 +27,13 @@ from chainlit.data.utils import queue_until_user_message
 from chainlit.types import Feedback, PageInfo, PaginatedResponse, Pagination, ThreadDict, ThreadFilter
 from chainlit.user import PersistedUser, User
 
-from src import ui_panel
+from src import ui_activity, ui_panel
 from src.chat_store import ChatStore, delete_chat_files
 from src.config import get_settings
+
+
+STOP_TIMEOUT_S = 30   # a stopped v3 turn ends within ~20 s (src/agent_engine.py STOP_WAIT_S)
+LEAVE_MESSAGE = {"hapilot": "chat_deleted"}   # public/panel_tab.js opens a new chat on it
 
 
 def db_path() -> Path:
@@ -94,9 +104,11 @@ class HistoryDataLayer(BaseDataLayer):
         return await self._run(self.store.thread_author, thread_id)
 
     async def delete_thread(self, thread_id: str):
+        await ui_activity.stop_chat(thread_id, STOP_TIMEOUT_S)
         await self._run(self.store.delete_thread, thread_id)
         ui_panel.forget_session(thread_id)
         await self._run(delete_chat_files, thread_id)
+        await leave_deleted_chat(thread_id)
 
     async def list_threads(self, pagination: Pagination, filters: ThreadFilter) -> PaginatedResponse[ThreadDict]:
         threads, has_next = await self._run(self.store.list_threads, filters.userId, pagination.first,
@@ -125,6 +137,25 @@ class HistoryDataLayer(BaseDataLayer):
 
     async def close(self) -> None:
         pass
+
+
+def sessions_of(thread_id: str) -> list:
+    """Chainlit's open websocket sessions (browser tabs) bound to a chat."""
+    from chainlit.session import ws_sessions_id
+
+    return [s for s in list(ws_sessions_id.values()) if getattr(s, "thread_id", None) == thread_id]
+
+
+async def leave_deleted_chat(thread_id: str) -> int:
+    """Tell the browser tabs still showing a deleted chat to open a new chat; returns how many were told."""
+    told = 0
+    for session in sessions_of(thread_id):
+        try:
+            await session.emit("window_message", LEAVE_MESSAGE)
+            told += 1
+        except Exception as exc:  # a tab that is already gone
+            print(f"⚠️ [HISTORY] deleted chat, tab not told: {type(exc).__name__}: {exc}")
+    return told
 
 
 def _persisted(user: dict) -> PersistedUser:
