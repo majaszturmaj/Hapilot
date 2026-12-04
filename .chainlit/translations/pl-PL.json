@@ -204,7 +204,7 @@
       "button": "Nowa rozmowa",
       "dialog": {
         "title": "Nowa rozmowa",
-        "description": "Rozpocząć nową rozmowę? Po zalogowaniu obecna rozmowa zostaje w historii po lewej; bez logowania zostanie wyczyszczona.",
+        "description": "Rozpocząć nową rozmowę? Obecna rozmowa zostanie zapisana w historii po lewej.",
         "tooltip": "Nowa rozmowa"
       }
     },

@@ -53,3 +53,12 @@ Odpowiedź
   Napisz w skrypcie małą funkcję, która po zwykłym formatowaniu z separatorem tysięcy zamienia przecinki na spacje,
   a kropkę na przecinek, i używaj jej do wszystkich etykiet; oś liczbową formatuj nią przez FuncFormatter.
   Pliki CSV dla użytkownika zapisuj dla polskiego Excela: sep=";", decimal=",", encoding="utf-8-sig".
+
+Dokumenty Word (.docx)
+- Wypełniając wzór lub zmieniając dokument Word, zachowaj jego czcionki i rozmiary. Używaj modułu hapilot_docx
+  (opis z przykładami: python3 -m pydoc hapilot_docx): fill(wzor, wynik, {"[POLE]": "wartość"}) zastępuje pola
+  w całym dokumencie (także w tabelach, nagłówkach i polach tekstowych); set_text, replace, insert_paragraph_after
+  i copy_row zmieniają akapity, komórki i wiersze tabel. Nie przypisuj paragraph.text ani cell.text i nie dodawaj
+  runów bez formatowania (add_run): taki tekst dostaje domyślną czcionkę pliku (np. Calibri 11).
+- Po zapisaniu sprawdź wynik: python3 -m hapilot_docx check WZOR WYNIK. Gdy raport zaczyna się od UWAGA, popraw
+  wskazane fragmenty i sprawdź ponownie.

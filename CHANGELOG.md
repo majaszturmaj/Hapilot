@@ -14,6 +14,18 @@
   are kept in `ui_users.meta.json` next to the users file; every change goes to the audit log, never a password.
 - Logins are compared without case and surrounding spaces (a phone capitalised the first letter);
   `hapilotctl add-user` uses the same store (file lock, atomic write, 0600) and also ends older logins.
+- Engine v3 keeps a Word template's fonts and sizes when it fills or edits it (a tester's report: filled documents
+  came out in another font and size). The agent wrote with python-docx's `cell.text = …`, `paragraph.text = …` or
+  `add_run(…)`, which create runs without formatting, so Word showed them in the file's default font (often
+  Calibri 11) instead of, e.g., the template's Arial 9. New helper `hapilot_docx` in the agent image
+  (`agent/python/hapilot_docx.py`): `fill` replaces placeholders everywhere (also when Word split them over several
+  runs, in tables, headers, footers and text boxes) in the formatting of the placeholder; `set_text`, `replace`,
+  `insert_paragraph_after`, `copy_row`, `copy_format` edit without losing formatting; `check` (also
+  `python3 -m hapilot_docx check ORIGINAL RESULT`) resolves each run's font and size as Word does (run, styles,
+  document defaults, theme) and lists text whose font or size the original does not use. A rule tells the agent to use
+  it and to run the check. Agent image `hapilot-agent:0.12`.
+- The new-chat dialog no longer says what happens without logging in (nobody gets in without logging in); it says the
+  current chat stays in the history on the left.
 
 ## v0.4.8 — 2026-12-03 (engine v3: long chats stay within the model's window)
 

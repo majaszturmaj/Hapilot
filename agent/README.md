@@ -16,7 +16,8 @@ measured: same SDK source, same session settings, same task prompt and document 
 | `runner/run_task.mjs` | one task, one SDK session, configured like `cline -y --json` 3.0.74; writes a result file and a JSONL trace of every tool call |
 | `runner/egress_guard.mjs` | loaded first: records every outbound connection of the runner and refuses all but the model endpoint |
 | `runner/package.json`, `package-lock.json` | SDK 0.2.0 with the dependency tree of the CLI 3.0.74 build: derived from its `bun.lock` (tag `cli-v3.0.74`) by `runner/bun2npm.py`, same versions and integrity hashes; the CLI build's patch of `ollama-ai-provider-v2` is not applied (not used with an OpenAI-compatible endpoint) |
-| `../sandbox/agent.Dockerfile` | image `hapilot-agent:0.11` = `hapilot-sandbox:0.2` + Node 22.23.4 + the runner + the MCP server (0.2: stage 0; 0.3: stage 2, without rules; 0.4: stage 3, without the chat mode; 0.5: stage 4; 0.6: stage 5, the answer check; 0.7: semantic_search as a fallback; 0.8: built during the image fix, never used; 0.9: image parts of model requests replaced by a note; 0.10: grep wrapper for a cut-off search pattern; 0.11: the model's context limits and llama.cpp's overflow answer for the SDK) |
+| `../sandbox/agent.Dockerfile` | image `hapilot-agent:0.12` = `hapilot-sandbox:0.2` + Node 22.23.4 + the runner + the MCP server (0.2: stage 0; 0.3: stage 2, without rules; 0.4: stage 3, without the chat mode; 0.5: stage 4; 0.6: stage 5, the answer check; 0.7: semantic_search as a fallback; 0.8: built during the image fix, never used; 0.9: image parts of model requests replaced by a note; 0.10: grep wrapper for a cut-off search pattern; 0.11: the model's context limits and llama.cpp's overflow answer for the SDK; 0.12: the Word helper `python/hapilot_docx.py`) |
+| `python/hapilot_docx.py` | Word helper importable in the container (`import hapilot_docx`): fills placeholders (also split over runs, in tables, headers, footers and text boxes) and edits paragraphs, cells and table rows while keeping the template's fonts and sizes; `python3 -m hapilot_docx check ORIGINAL RESULT` reports text whose font or size does not occur in the original |
 | `spike/spike.py` | runs a task set through the container (one fresh container per task) and scores it with the set's own scorer |
 | `spike/fake_openai.py` | scripted OpenAI-compatible server for a dry run without a model |
 
@@ -84,7 +85,7 @@ Stage 4 puts the engine behind the chat UI (`HAPILOT_ENGINE=v3`; v2 stays the de
 | `runner/run_task.mjs` | `mode: "act"` for the chat (Cline's interactive mode: the answer is text, `ask_question` on; web fetch and skills off), `events: "stdout"`, `ask.bridge`, `initialMessagesPath` / `messagesPath`, abort on SIGTERM |
 | `spike/engine_run.py` | the engine without the UI against a scripted model (question, approval, history, queue, stop) |
 
-Settings: `HAPILOT_AGENT_IMAGE` (`hapilot-agent:0.11`), `HAPILOT_AGENT_NETWORK`, `HAPILOT_AGENT_MODEL_URL` (local
+Settings: `HAPILOT_AGENT_IMAGE` (`hapilot-agent:0.12`), `HAPILOT_AGENT_NETWORK`, `HAPILOT_AGENT_MODEL_URL` (local
 address or the relay host `model`), `HAPILOT_AGENT_MODEL`, `HAPILOT_AGENT_ALLOW`, `HAPILOT_AGENT_TIMEOUT` (60–7200 s),
 `HAPILOT_AGENT_EMAIL` (on/off), `HAPILOT_AGENT_RULES`, `HAPILOT_AGENT_CONTEXT` / `HAPILOT_AGENT_MAX_OUTPUT` (the model
 server's window and reply reserve, 65536 / 16000; 0.4.8, "Context window" below). The eval runs keep the
